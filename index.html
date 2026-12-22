@@ -680,46 +680,26 @@ button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:3px so
 <meta name="description" content="ع ع: ألعاب جمعات للأصحاب والعايلة. فريقين، فئات وأسئلة، حيوان إنسان جماد أونلاين، حرفين، وألعاب ثانية.">
 <meta property="og:title" content="ع ع • Ain Ain"><meta property="og:description" content="تعال العب معنا، من المتصفح على طول وبدون تسجيل."><meta name="theme-color" content="#0b0f24"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%235b1fe0'/%3E%3Ccircle cx='32' cy='32' r='18' fill='%23fff'/%3E%3Ccircle cx='32' cy='32' r='9' fill='%23170a3d'/%3E%3C/svg%3E">
 <script>
-/* ═══ 🌐 الأونلاين للموقع: بديل قاعدة بيانات Claude، بدون حسابات ولا سيرفر ═══
-   كل غرفة = قناة مشفّرة بمفتاح مشتق من كود الغرفة، عبر ناقلين عامين معاً (لو طاح واحد يكمّل الثاني).
-   كل خانة لها ختم زمني، فلو لاعبين كتبوا بنفس اللحظة ما يمسح واحد الثاني. */
+/* ═══ 🌐 أونلاين الموقع: كل الغرف على Firebase حق عمر ═══
+   rm/{نوع}/{كود}/{مستند} : حالة الغرفة، يقراها اللي عنده الكود ومسجّل دخول
+   tk/{كود} : أسرار طاولة اللعب (مين يديرها، الورق المخفي، ويد كل لاعب لحاله) والقواعد تحرسها
+   قناة وحدة مفتوحة لكل غرفة، وتتسكّر لما تطلع منها (الباقة المجانية لها حد اتصالات). */
 (() => {
  if(window.claude && window.claude.use) return;
  window.AYN_WEB = { url: location.origin + location.pathname };
- const BROKERS = window.__brokers || ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
- const te = new TextEncoder(), td = new TextDecoder(), rid = n => { const a = crypto.getRandomValues(new Uint8Array(n)); return [...a].map(x => 'abcdefghijklmnopqrstuvwxyz234567'[x & 31]).join(''); };
+ const rid = n => { const a = crypto.getRandomValues(new Uint8Array(n)); return [...a].map(x => 'abcdefghijklmnopqrstuvwxyz234567'[x & 31]).join(''); };
  const LS = { get(k){ try{ return localStorage.getItem(k); }catch(_){ return null; } }, set(k,v){ try{ localStorage.setItem(k,v); }catch(_){} }, del(k){ try{ localStorage.removeItem(k); }catch(_){} } };
  let uid = LS.get('ayn_web_uid'); if(!uid){ uid = 'w' + rid(20); LS.set('ayn_web_uid', uid); }
- const NODE = rid(8), clone = x => x === undefined ? undefined : JSON.parse(JSON.stringify(x));
+ const NODE = rid(8), clone = x => x === undefined ? undefined : JSON.parse(JSON.stringify(x)), wait = ms => new Promise(r => setTimeout(r, ms));
+ const acc = () => { const A = window.AYN_ACC; return A && A.on ? A : null; };
+ const err = (c, m) => Object.assign(new Error(m || c), { code:c }), bad = () => err('not_found');
+ async function rest(m, path, v){ const A = acc(); if(!A || !A.me()) throw err('nosession'); return A.db(m, path, v, await A.token()); }
 
- // ── عميل MQTT 3.1.1 صغير ──
- const str = s => { const b = te.encode(s); return [b.length >> 8, b.length & 255, ...b]; };
- const pkt = (h, body) => { let n = body.length; const l = []; do{ let d = n % 128; n = Math.floor(n/128); if(n) d |= 128; l.push(d); }while(n); const o = new Uint8Array(1 + l.length + body.length); o[0] = h; o.set(l, 1); o.set(body, 1 + l.length); return o; };
- class Link {
-  constructor(url){ this.url = url; this.subs = new Set(); this.up = false; this.back = 800; this.buf = new Uint8Array(0); this.pid = 1; this.open(); }
-  open(){ clearTimeout(this.rt); let ws; try{ ws = this.ws = new WebSocket(this.url, 'mqtt'); }catch(_){ return this.retry(); } ws.binaryType = 'arraybuffer'; this.buf = new Uint8Array(0);
-   const slow = setTimeout(() => { if(!this.up && this.ws === ws) ws.close(); }, 9000);
-   ws.onopen = () => ws.send(pkt(0x10, new Uint8Array([...str('MQTT'), 4, 2, 0, 40, ...str('ayn' + rid(16))])));
-   ws.onmessage = e => { if(this.ws === ws) this.data(new Uint8Array(e.data)); };
-   ws.onerror = () => {}; ws.onclose = () => { clearTimeout(slow); if(this.ws !== ws) return; this.up = false; clearInterval(this.ping); this.retry(); }; }
-  retry(){ clearTimeout(this.rt); this.rt = setTimeout(() => this.open(), this.back); this.back = Math.min(this.back * 1.8, 15000); }
-  send(p){ if(this.up && this.ws.readyState === 1){ try{ this.ws.send(p); return true; }catch(_){} } return false; }
-  data(d){ const b = new Uint8Array(this.buf.length + d.length); b.set(this.buf); b.set(d, this.buf.length); this.seen = Date.now(); let i = 0;
-   for(;;){ if(b.length - i < 2) break; let m = 1, len = 0, j = i + 1, x, ok = false; while(j < b.length){ x = b[j++]; len += (x & 127) * m; m *= 128; if(!(x & 128)){ ok = true; break; } } if(!ok || b.length - j < len) break; this.on(b[i], b.subarray(j, j + len)); i = j + len; }
-   this.buf = b.slice(i); }
-  on(h, p){ const t = h >> 4;
-   if(t === 2){ if(p[1]) return this.ws.close(); this.up = true; this.back = 800; this.ping = setInterval(() => { if(Date.now() - this.seen > 70000) this.ws.close(); else this.send(new Uint8Array([0xC0, 0])); }, 25000); this.subs.forEach(s => this.sub(s)); NET.onUp(this); }
-   else if(t === 9) NET.onSuback();
-   else if(t === 3){ const n = p[0] << 8 | p[1]; NET.onMsg(td.decode(p.subarray(2, 2+n)), p.slice(2 + n + ((h >> 1 & 3) ? 2 : 0))); } }
-  sub(s){ this.subs.add(s); this.pid = this.pid % 65000 + 1; this.send(pkt(0x82, new Uint8Array([this.pid >> 8, this.pid & 255, ...str(s), 0]))); }
-  pub(topic, data, retain){ const t = str(topic), b = new Uint8Array(t.length + data.length); b.set(t); b.set(data, t.length); return this.send(pkt(retain ? 0x31 : 0x30, b)); }
- }
-
- // ── مستند يندمج: كل ورقة [قيمة، ختم] ──
+ // ── مستند يندمج: كل ورقة [قيمة، ختم] ── لاعبين يكتبون بنفس اللحظة وما يمسح واحد الثاني
  let clock = 0; const stamp = () => { clock = Math.max(clock + 1, Date.now()); return clock + '.' + NODE; };
  const newer = (a, b) => { const x = parseInt(a), y = parseInt(b); return x !== y ? x > y : a > b; };
  const SEP = '\u0001', plainObj = v => v && typeof v === 'object' && !Array.isArray(v);
- const leaves = (v, pre, out) => { const ks = Object.keys(v); ks.forEach(k => { const p = pre ? pre + SEP + k : k, x = v[k]; if(x === undefined) return; if(plainObj(x) && Object.keys(x).length) leaves(x, p, out); else out[p] = x; }); return out; };
+ const leaves = (v, pre, out) => { Object.keys(v).forEach(k => { const p = pre ? pre + SEP + k : k, x = v[k]; if(x === undefined) return; if(plainObj(x) && Object.keys(x).length) leaves(x, p, out); else out[p] = x; }); return out; };
  const put = (d, p, v, t) => { // يرجع true لو تغيّر شي
   if(d.r && !newer(t, d.r) && t !== d.r) return false; const old = d.f[p]; if(old && !newer(t, old[1])) return false;
   const isMap = plainObj(v); for(const q in d.f){ if(q !== p && q.startsWith(p + SEP)){ if(isMap) continue; if(newer(d.f[q][1], t)) return false; delete d.f[q]; } }
@@ -727,50 +707,63 @@ button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:3px so
   d.f[p] = [v, t]; return true; };
  const reset = (d, t) => { if(d.r && !newer(t, d.r)) return false; d.r = t; for(const q in d.f) if(newer(t, d.f[q][1])) delete d.f[q]; return true; };
  const value = d => { if(!d || d.x || !d.r) return undefined; const o = {}; Object.keys(d.f).sort((a, b) => a.length - b.length).forEach(p => { const ks = p.split(SEP); let c = o; for(let i = 0; i < ks.length - 1; i++){ const k = ks[i]; if(!plainObj(c[k])) Object.defineProperty(c, k, { value:{}, writable:true, enumerable:true, configurable:true }); c = c[k]; } const k = ks[ks.length-1], v = clone(d.f[p][0]); if(!(plainObj(v) && plainObj(c[k]))) Object.defineProperty(c, k, { value:v, writable:true, enumerable:true, configurable:true }); }); return o; };
- const merge = (d, m) => { let ch = false; if(m.x && (!d.r || newer(m.r, d.r))){ d.r = m.r; d.f = {}; d.x = 1; return true; } if(m.r && reset(d, m.r)){ d.x = m.x || 0; ch = true; } for(const p in m.f){ if(Array.isArray(m.f[p]) && put(d, p, m.f[p][0], String(m.f[p][1]))) ch = true; } return ch; };
+ const merge = (d, m) => { if(reset(d, m.r)) d.x = 0; for(const p in m.f) put(d, p, m.f[p][0], String(m.f[p][1])); };
+
+ // ── أسماء المفاتيح ── Firebase يرفض . $ # [ ] / فنحوّلها
+ const enc = s => s.replace(/[^A-Za-z0-9-]/g, c => c === SEP ? '~' : '_' + c.charCodeAt(0).toString(16) + '_'), dec = s => s.replace(/~/g, SEP).replace(/_([0-9a-f]+)_/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+ const rootOf = p => p.split('/').slice(0, 2).join('/'), remote = p => /^(live|hij|seen|tbl)\//.test(p), keyOf = p => 'd' + enc(p.split('/').slice(2).join('/')), pathOf = (root, k) => k === 'd' ? root : root + '/' + dec(k.slice(1));
+ const parse = x => { if(!x || typeof x !== 'object' || typeof x.r !== 'string') return null; const d = { r:x.r, x:0, f:{} }; for(const k in x.f || {}) try{ const v = JSON.parse(x.f[k]); d.f[dec(k.slice(1))] = v; clock = Math.max(clock, Math.min(parseInt(v[1]) || 0, Date.now() + 864e5)); }catch(_){} clock = Math.max(clock, Math.min(parseInt(d.r) || 0, Date.now() + 864e5)); return d; };
+ const wrap = d => { const o = { r:d.r, f:{} }; for(const p in d.f) o.f['f' + enc(p)] = JSON.stringify(d.f[p]); return o; };
+
+ // ── قناة لحظية ── تفتح، تعيد الاتصال لحالها، وتجدّد الدخول قبل ما ينتهي
+ const lines = new Set();
+ function line(path, on){ let es = null, dead = false, back = 600, rt = 0, seen = Date.now(), born = 0, tree = null, up = false;
+  const again = () => { if(dead) return; es && es.close(); es = null; L.up = false; clearTimeout(rt); rt = setTimeout(open, back); back = Math.min(back * 1.8, 12000); };
+  const set = (ks, v) => { if(!ks.length){ tree = v; return; } if(!tree || typeof tree !== 'object') tree = {}; let o = tree; for(const k of ks.slice(0, -1)) o = o[k] && typeof o[k] === 'object' ? o[k] : (o[k] = {}); const k = ks[ks.length-1]; if(v === null) delete o[k]; else o[k] = v; };
+  async function open(){ clearTimeout(rt); if(dead) return; const A = acc(); if(!A || !A.me()) return again(); let tk; try{ tk = await A.token(); }catch(_){ return again(); } if(dead) return; es && es.close(); seen = born = Date.now(); const s = es = new EventSource(`${A.url}/${path}.json?auth=${encodeURIComponent(tk)}`);
+   const ap = (e, many) => { if(es !== s || dead) return; seen = Date.now(); back = 600; L.up = true; let d; try{ d = JSON.parse(e.data); }catch(_){ return; } const ks = d.path.split('/').filter(Boolean), hit = new Set(); if(many) for(const k in d.data || {}){ const z = [...ks, ...k.split('/').filter(Boolean)]; set(z, d.data[k]); hit.add(z[0]); } else { set(ks, d.data); if(ks.length) hit.add(ks[0]); } on(tree, !many && !ks.length ? null : hit); };
+   s.addEventListener('put', e => ap(e, false)); s.addEventListener('patch', e => ap(e, true)); s.addEventListener('keep-alive', () => seen = Date.now()); s.addEventListener('auth_revoked', () => { if(es === s){ back = 100; again(); } }); s.addEventListener('cancel', () => { if(es === s) again(); }); s.onerror = () => { if(es === s) again(); }; }
+  const L = { up:false, wake(hard){ if(dead) return; const n = Date.now(); if(!es || n - seen > (hard ? 40000 : 70000) || n - born > 50 * 6e4){ back = 600; open(); } }, close(){ dead = true; clearTimeout(rt); es && es.close(); lines.delete(L); } };
+  lines.add(L); open(); return L; }
+ setInterval(() => lines.forEach(l => l.wake()), 5000);
+ const wake = () => { if(document.visibilityState === 'visible') lines.forEach(l => l.wake(true)); }; document.addEventListener('visibilitychange', wake); window.addEventListener('online', () => lines.forEach(l => { if(!l.up) l.wake(true); }));
 
  // ── الغرف ──
- const rooms = {}, byTopic = {}, links = [], wait = ms => new Promise(r => setTimeout(r, ms));
- const rootOf = p => p.split('/').slice(0, 2).join('/'), remote = p => /^(live|hij|seen|tbl)\//.test(p), PRE = 'ainmeem/v1/';
- async function mkRoom(root){ const k = await crypto.subtle.importKey('raw', te.encode(root), 'PBKDF2', false, ['deriveBits']); const bits = new Uint8Array(await crypto.subtle.deriveBits({ name:'PBKDF2', hash:'SHA-256', salt:te.encode('omar-ainmeem-v1'), iterations:60000 }, k, 384)); const key = await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-GCM', false, ['encrypt','decrypt']); const tag = [...bits.slice(32)].map(x => x.toString(16).padStart(2,'0')).join(''); return { key, tag }; }
- function room(root){ if(rooms[root]) return rooms[root]; const R = rooms[root] = { root, docs:{}, cbs:new Set(), topics:{} };
-  const s = root.startsWith('seen/') && LS.get('ayn_web:' + root); if(s) try{ R.docs[root] = JSON.parse(s); }catch(_){}
-  R.ready = mkRoom(root).then(x => { Object.assign(R, x); byTopic[R.tag] = R; const f = PRE + R.tag + '/#'; links.forEach(l => { l.subs.add(f); if(l.up) l.sub(f); }); R.t0 = Date.now(); }); return R; }
- const topicOf = async (R, path) => R.topics[path] || (R.topics[path] = PRE + R.tag + '/' + [...new Uint8Array(await crypto.subtle.digest('SHA-256', te.encode(R.tag + path)))].slice(0, 8).map(x => x.toString(16).padStart(2,'0')).join(''));
- const fire = (R, path) => R.cbs.forEach(c => c(path));
- const settle = R => { const n = Date.now(); R.last = n; };
- async function flush(R, path){ await R.ready; const d = R.docs[path]; if(!d) return; const iv = crypto.getRandomValues(new Uint8Array(12)); const body = new Uint8Array(await crypto.subtle.encrypt({ name:'AES-GCM', iv }, R.key, te.encode(JSON.stringify({ p:path, d })))); const o = new Uint8Array(12 + body.length); o.set(iv); o.set(body, 12); const t = await topicOf(R, path); d_out(R, path); links.forEach(l => l.pub(t, o, true)); }
- const d_out = (R, path) => { (R.mine = R.mine || {})[path] = Date.now(); };
- const NET = { up:null, ups:[], onUp(l){ NET.ups.splice(0).forEach(f => f()); NET.any = true; Object.values(rooms).forEach(R => { for(const p in R.mine || {}) if(Date.now() - R.mine[p] < 9e5) flush(R, p); }); }, onSuback(){},
-  async onMsg(topic, data){ if(!topic.startsWith(PRE) || data.length < 29) return; const R = byTopic[topic.slice(PRE.length).split('/')[0]]; if(!R) return; let m; try{ m = JSON.parse(td.decode(await crypto.subtle.decrypt({ name:'AES-GCM', iv:data.slice(0, 12) }, R.key, data.slice(12)))); }catch(_){ return; }
-   if(!m || typeof m.p !== 'string' || rootOf(m.p) !== R.root || !m.d || !plainObj(m.d.f)) return; settle(R);
-   const top = Math.max(parseInt(m.d.r) || 0, ...Object.values(m.d.f).map(x => parseInt(x && x[1]) || 0)); if(top < Date.now() + 864e5) clock = Math.max(clock, top);
-   const d = R.docs[m.p] || (R.docs[m.p] = { r:'', f:{}, x:0 }); if(merge(d, m.d)){ keep(R, m.p); fire(R, m.p); }
-   // وصلنا مستند ناقص؟ نعيد نشر الكامل بعد لحظة، عشان ما يضيع لاعب دخل بنفس الثانية
-   const lack = JSON.stringify(Object.entries(d.f).sort()) !== JSON.stringify(Object.entries(m.d.f).sort()) || d.r !== m.d.r; clearTimeout((R.fix = R.fix || {})[m.p]); if(lack) R.fix[m.p] = setTimeout(() => flush(R, m.p), 150 + Math.random() * 700); } };
- const keep = (R, p) => { if(R.root.startsWith('seen/')) LS.set('ayn_web:' + R.root, JSON.stringify(R.docs[p])); };
- async function loaded(R, path){ await R.ready; const t = Date.now(); while(Date.now() - t < 6000){ if(value(R.docs[path])) return; const up = links.some(l => l.up); if(up){ R.u0 = R.u0 || Date.now(); if(Date.now() - R.u0 > 2200) return; } await wait(60); } }
- const snap = (path, v) => ({ id:path.split('/').pop(), exists:v !== undefined, data:() => clone(v), metadata:{ fromCache:false, hasPendingWrites:false } });
+ const rooms = {};
+ function room(root){ return rooms[root] || (rooms[root] = { root, docs:{}, raw:{}, cbs:new Set(), wrote:{}, q:{}, L:null, ok:false }); }
+ const fire = (R, path) => [...R.cbs].forEach(c => c(path));
+ function take(R, k){ const path = pathOf(R.root, k), m = parse(R.raw[k]), mine = Date.now() - (R.wrote[path] || 0) < 4000; if(!m){ if(!mine || (R.docs[path] || {}).x) delete R.docs[path]; else return; } else if(mine && R.docs[path] && !R.docs[path].x) merge(R.docs[path], m); else if(mine && R.docs[path] && newer(R.docs[path].r, m.r)) return; else R.docs[path] = m; fire(R, path); }
+ function watch(R, cb){ R.cbs.add(cb); clearTimeout(R.off); if(!R.L) R.L = line('rm/' + R.root, (tree, hit) => { const old = R.raw; R.raw = tree && typeof tree === 'object' ? tree : {}; const first = !R.ok; R.ok = true; (hit || new Set([...Object.keys(R.raw), ...Object.keys(first ? {} : old), ...Object.keys(R.docs).map(keyOf)])).forEach(k => take(R, k)); if(!hit) fire(R, null); });
+  return () => { R.cbs.delete(cb); if(!R.cbs.size){ clearTimeout(R.off); R.off = setTimeout(() => { if(!R.cbs.size && R.L){ R.L.close(); R.L = null; R.ok = false; R.docs = {}; R.raw = {}; } }, 1500); } }; }
+ async function fetchDoc(R, path){ if(R.ok && R.L && R.L.up) return; if(Date.now() - (R.wrote[path] || 0) < 4000 && R.docs[path]) return; const x = await rest('GET', 'rm/' + R.root + '/' + keyOf(path)); if(R.ok && R.L && R.L.up) return; const m = parse(x); if(m) R.docs[path] = m; else delete R.docs[path]; }
 
- // ── محلي: اللي ما يخص غرفة يبقى على الجهاز ──
+ // الكتابة: وحدة وحدة لكل مستند، واللي يتجمّع وقت الإرسال يروح دفعة وحدة
+ function push(R, path, change, extra){ R.wrote[path] = Date.now(); const q = R.q[path] || (R.q[path] = { busy:false, next:null }); const b = q.next || (q.next = { full:false, keys:new Set(), extra:{} }); if(!b.done) b.done = new Promise((a, z) => { b.a = a; b.z = z; }); if(change === true) b.full = true; else change.forEach(k => b.keys.add(k)); Object.assign(b.extra, extra || {}); if(!q.busy) pump(R, path, q); return b.done; }
+ async function pump(R, path, q){ q.busy = true; while(q.next){ const b = q.next; q.next = null; const base = 'rm/' + R.root + '/' + keyOf(path), v = { ...b.extra }, d = R.docs[path];
+   if(!d || d.x) v[base] = null; else if(b.full) v[base] = wrap(d); else { v[base + '/r'] = d.r; b.keys.forEach(p => v[base + '/f/f' + enc(p)] = d.f[p] ? JSON.stringify(d.f[p]) : null); }
+   for(let i = 0;; i++){ try{ R.wrote[path] = Date.now(); await rest('PATCH', '', v); R.wrote[path] = Date.now(); b.a(); break; }catch(e){ if(e.code === 'NET' && i < 6 && !q.next){ await wait(400 * 1.7 ** i); continue; } if(e.code === 'NET' && q.next){ if(b.full) q.next.full = true; b.keys.forEach(k => q.next.keys.add(k)); q.next.extra = { ...b.extra, ...q.next.extra }; q.next.done.then(b.a, b.z); await wait(500); break; } if(e.code === 'DENIED'){ R.wrote[path] = 0; if(R.ok) take(R, keyOf(path)); } b.z(err(e.code === 'DENIED' ? 'denied' : e.code || 'net')); break; } } } q.busy = false; }
+
+ const snap = (path, v) => ({ id:path.split('/').pop(), exists:v !== undefined, data:() => clone(v), metadata:{ fromCache:false, hasPendingWrites:false } });
  const loc = { get:p => { try{ return JSON.parse(LS.get('ayn_web:' + p)) || undefined; }catch(_){ return undefined; } } };
- const bad = () => Object.assign(new Error('not found'), { code:'not_found' });
- function write(path, fn){ const R = room(rootOf(path)), d = R.docs[path] || (R.docs[path] = { r:'', f:{}, x:0 }); fn(d, stamp()); keep(R, path); setTimeout(() => fire(R, path)); return flush(R, path); }
- const DB = {
+ const docOf = (R, path) => R.docs[path] || (R.docs[path] = { r:'', f:{}, x:0 });
+ // غرف سويتها من هالجهاز: نمسحها بعد يوم
+ const mark = root => { if(root.startsWith('seen/')) return; let l = []; try{ l = JSON.parse(LS.get('ayn_web_rooms')) || []; }catch(_){} if(l.some(x => x[0] === root)) return; l.push([root, Date.now()]); LS.set('ayn_web_rooms', JSON.stringify(l.slice(-40))); };
+ async function sweep(){ let l = []; try{ l = JSON.parse(LS.get('ayn_web_rooms')) || []; }catch(_){} for(const x of l.filter(x => Date.now() - x[1] > 864e5)){ try{ const t = await rest('GET', 'rm/' + x[0]), v = {}; Object.keys(t || {}).forEach(k => v[`rm/${x[0]}/${k}`] = null); if(Object.keys(v).length) await rest('PATCH', '', v); }catch(e){ if(e.code !== 'DENIED') return; } try{ LS.set('ayn_web_rooms', JSON.stringify(JSON.parse(LS.get('ayn_web_rooms')).filter(y => y[0] !== x[0]))); }catch(_){} } }
+
+ const DB = { web:true, rest, line,
+  // هل السيرفر يرد الحين؟
+  async ok(){ try{ await Promise.race([rest('GET', 'nums/1'), wait(8000).then(() => { throw err('net'); })]); if(!DB.swept){ DB.swept = 1; setTimeout(sweep, 9000); } return true; }catch(_){ return false; } },
   doc:path => ({ path,
-   async get(){ if(!remote(path)) return snap(path, loc.get(path)); const R = room(rootOf(path)); await loaded(R, path); return snap(path, value(R.docs[path])); },
-   async set(v){ if(!remote(path)) return LS.set('ayn_web:' + path, JSON.stringify(v)); return write(path, (d, t) => { d.r = t; d.f = {}; d.x = 0; const o = leaves(clone(v), '', {}); for(const p in o) d.f[p] = [o[p], t]; }); },
-   async update(v){ const R = room(rootOf(path)); await loaded(R, path); if(value(R.docs[path]) === undefined) throw bad(); return write(path, (d, t) => { const o = leaves(clone(v), '', {}); for(const p in o) put(d, p, o[p], t); }); },
-   async delete(){ if(!remote(path)) return LS.del('ayn_web:' + path); return write(path, (d, t) => { d.r = t; d.f = {}; d.x = 1; }); },
-   onSnapshot(next){ if(!remote(path)){ setTimeout(() => next(snap(path, loc.get(path)))); return () => {}; } const R = room(rootOf(path)); let live = true, first = false; const go = () => { if(live) next(snap(path, value(R.docs[path]))); }; const cb = p => { if(p === path){ first = true; go(); } }; R.cbs.add(cb); loaded(R, path).then(() => { if(!first) go(); }); return () => { live = false; R.cbs.delete(cb); }; } }),
-  collection(c){ const n = c.split('/').length + 1, list = R => Object.keys(R.docs).filter(p => p.startsWith(c + '/') && p.split('/').length === n && value(R.docs[p]) !== undefined).sort().map(p => snap(p, value(R.docs[p]))), pack = docs => ({ docs, size:docs.length, empty:!docs.length, docChanges:() => [], metadata:{ fromCache:false } }); const rem = remote(c + '/');
-   return { path:c, async get(){ if(!rem) return pack([]); const R = room(rootOf(c)); await loaded(R, c); return pack(list(R)); },
-    onSnapshot(next){ if(!rem){ setTimeout(() => next(pack([]))); return () => {}; } const R = room(rootOf(c)); let live = true, q = 0; const go = () => { q = 0; if(live) next(pack(list(R))); }; const cb = p => { if(p.startsWith(c + '/') && !q) q = setTimeout(go, 15); }; R.cbs.add(cb); setTimeout(go); return () => { live = false; R.cbs.delete(cb); }; } }; }
+   async get(){ if(!remote(path)) return snap(path, loc.get(path)); const R = room(rootOf(path)); await fetchDoc(R, path); return snap(path, value(R.docs[path])); },
+   async set(v, extra){ if(!remote(path)) return LS.set('ayn_web:' + path, JSON.stringify(v)); const R = room(rootOf(path)); if(path === R.root) mark(path); const d = docOf(R, path), t = stamp(); d.r = t; d.f = {}; d.x = 0; const o = leaves(clone(v), '', {}); for(const p in o) d.f[p] = [o[p], t]; R.wrote[path] = Date.now(); setTimeout(() => fire(R, path)); return push(R, path, true, extra); },
+   async update(v){ const R = room(rootOf(path)); if(value(R.docs[path]) === undefined || !(R.ok && R.L && R.L.up)) await fetchDoc(R, path); if(value(R.docs[path]) === undefined) throw bad(); const d = R.docs[path], t = stamp(), o = leaves(clone(v), '', {}), old = new Set(Object.keys(d.f)); for(const p in o) put(d, p, o[p], t); const ch = new Set(Object.keys(o)); old.forEach(p => { if(!(p in d.f)) ch.add(p); }); setTimeout(() => fire(R, path)); return push(R, path, ch); },
+   async delete(extra){ if(!remote(path)) return LS.del('ayn_web:' + path); const R = room(rootOf(path)), d = docOf(R, path); d.r = stamp(); d.f = {}; d.x = 1; setTimeout(() => fire(R, path)); return push(R, path, true, extra); },
+   onSnapshot(next, fail){ if(!remote(path)){ setTimeout(() => next(snap(path, loc.get(path)))); return () => {}; } const R = room(rootOf(path)); let live = true, last; const go = () => { if(!live || (!R.ok && !R.docs[path])) return; const v = value(R.docs[path]), s = JSON.stringify(v) || '-'; if(s === last) return; last = s; next(snap(path, v)); }; const off = watch(R, p => { if(p === path || p === null) go(); }); setTimeout(go); return () => { live = false; off(); }; } }),
+  collection(c){ const n = c.split('/').length + 1, rem = remote(c + '/'), list = R => Object.keys(R.docs).filter(p => p.startsWith(c + '/') && p.split('/').length === n && value(R.docs[p]) !== undefined).sort().map(p => snap(p, value(R.docs[p]))), pack = docs => ({ docs, size:docs.length, empty:!docs.length, docChanges:() => [], metadata:{ fromCache:false } });
+   return { path:c, async get(){ if(!rem) return pack([]); const R = room(rootOf(c)); if(!R.ok){ const t = await rest('GET', 'rm/' + R.root); if(!R.ok) for(const k in t || {}){ const m = parse(t[k]); if(m) R.docs[pathOf(R.root, k)] = m; } } return pack(list(R)); },
+    onSnapshot(next){ if(!rem){ setTimeout(() => next(pack([]))); return () => {}; } const R = room(rootOf(c)); let live = true, q = 0; const go = () => { q = 0; if(live) next(pack(list(R))); }; const off = watch(R, p => { if((p === null || p.startsWith(c + '/')) && !q) q = setTimeout(go, 12); }); setTimeout(go); return () => { live = false; clearTimeout(q); off(); }; } }; }
  };
- let conn; const connect = () => { if(!links.length) BROKERS.forEach(u => links.push(new Link(u))); if(links.some(l => l.up)) return Promise.resolve(DB); return new Promise(r => { NET.ups.push(() => r(DB)); setTimeout(() => r(null), 8500); }); };
- window.claude = { use:async n => { if(n === 'user') return { id:async () => uid }; if(n !== 'db' || !(window.crypto && crypto.subtle)) return null; const d = await (conn = conn || connect()); if(!d) conn = null; return d; } };
- // رجعت للصفحة بعد ما نامت: نتأكد إن الخط شغّال
- const wake = () => { if(document.visibilityState === 'visible') links.forEach(l => { if(!l.up || !l.ws || l.ws.readyState > 1){ l.back = 800; if(!l.ws || l.ws.readyState > 1) l.open(); } else if(Date.now() - (l.seen||0) > 45000) l.ws.close(); }); }; document.addEventListener('visibilitychange', wake); window.addEventListener('online', wake);
+ window.claude = { use:async n => n === 'user' ? { id:async () => uid } : n === 'db' && window.crypto && crypto.subtle && !(window.AYN_ACC && !window.AYN_ACC.on) ? DB : null };
 })();
 </script>
 </head>
@@ -23053,7 +23046,7 @@ const TB = (() => {
 
  // ── الحالة ──
  const cap = async n => { try{ return await window.claude.use(n); }catch(_){ return null; } };
- const isDrv = () => S && S.st && S.st.drv === S.me, seatOf = id => S.st.seats.findIndex(x => x.id === id), mySeat = () => seatOf(S.me);
+ const isDrv = () => S && S.st && S.st.drv === S.me && !(S.st.g && S.st.g.pv), seatOf = id => S.st.seats.findIndex(x => x.id === id), mySeat = () => seatOf(S.me);
  const opts = () => Object.assign({}, ...S.G.opts.map(o => ({ [o.k]:o.d })), S.st.opts), game = () => S.st.g;
  const turnSeat = () => S.st.st === 'play' && game() ? S.G.R.turn(game()) : -1;
  const machine = s => !!(s && (s.b || s.a));
@@ -23061,11 +23054,23 @@ const TB = (() => {
  function fresh(gid, seats, o){ return { v:1, gid, st:'lobby', seats, opts:o || store.get('ayn_topt_' + gid, {}), g:null, n:1, drv:S.me, ack:{}, w:{}, r:0 }; }
  const botSeat = used => { let i = 0; while(used.some(x => x.id === 'bot' + i)) i++; return { id:'bot' + i, n:'~' + i, f:BOTF[i % 5], b:1 }; };
  const nameOf = s => !s ? '' : s.b ? T(...BOTN[(+s.n.slice(1)||0) % 5]) : s.n;
- function save(){ if(!S || S.mode !== 'net') return; if(S.saving){ S.again = true; return; } S.saving = true; const me = S, d = { n:S.st.n, d:S.st.drv, s:JSON.stringify(S.st) };
-  me.db.doc(me.path).set(d).catch(e => fail(me, e)).finally(() => { me.saving = false; if(me.again && S === me){ me.again = false; save(); } }); }
- function fail(me, e){ if(S !== me) return; console.warn('tbl', e); if(e && e.code === 'invalid_argument'){ toast(T('ما عندك صلاحية تلعب. خل صاحب اللعبة يضيفك كـ Editor.','You need Editor access to play.')); } }
+ function save(){ if(!S || S.mode !== 'net') return; if(S.saving){ S.again = true; return; } S.saving = true; const me = S, [d, x] = pack(me);
+  me.db.doc(me.path).set(d, x).catch(e => fail(me, e)).finally(() => { me.saving = false; if(me.again && S === me){ me.again = false; save(); } }); }
+ // ── الأسرار (نسخة الموقع) ── الحالة العامة فيها عدد الورق بس. كل لاعب يده في خانته، والكومة عند مدير الطاولة، وقواعد Firebase تمنع غيرهم
+ const TS = { '.sv':'timestamp' };
+ function pack(s){ const st = s.st, tk = 'tk/' + s.code, pub = o => ({ n:st.n, d:st.drv, s:JSON.stringify(o) }); if(!s.db.web) return [pub(st)]; const x = { [tk + '/d']:st.drv, [tk + '/at']:TS }, g = st.g;
+  if(!g || !g.dk || st.st !== 'play'){ s.hs = {}; x[tk + '/k'] = null; x[tk + '/h'] = null; return [pub(st), x]; }
+  if(g.pv) return [pub(st), x]; s.hs = s.hs || {}; const hv = {}; st.seats.forEach((p, i) => { if(p.b) return; const h = JSON.stringify([g.h[i], g.t === i ? g.dr : -1]), o = s.hs[p.id]; if(!o || o[0] !== h){ s.hs[p.id] = [h, st.n]; x[`${tk}/h/${p.id}`] = `${st.n}|${h}`; } hv[p.id] = s.hs[p.id][1]; });
+  x[tk + '/k'] = JSON.stringify({ n:st.n, h:g.h, dk:g.dk, dr:g.dr }); return [pub({ ...st, g:{ ...g, pv:1, hv, h:g.h.map(h => h.length), dk:g.dk.length, dr:g.dr >= 0 ? 999 : -1 } }), x]; }
+ // نركّب يدي على الحالة العامة. يرجع null لو يدي لسى ما وصلت
+ function open1(s, r){ const g = r.g; if(!g || !g.pv || Array.isArray(g.dk)) return r; const v = g.hv && g.hv[s.me], i = r.seats.findIndex(p => p.id === s.me); if(v != null && i >= 0 && (!s.hand || s.hand[0] !== v)) return null; const q = JSON.parse(JSON.stringify(r)); q.g.h = g.h.map(n => Array(n).fill(-1)); q.g.dk = []; if(v != null && i >= 0){ q.g.h[i] = s.hand[1][0].slice(); if(s.hand[1][1] >= 0) q.g.dr = s.hand[1][1]; } return q; }
+ function gotHand(s, t){ if(typeof t !== 'string') return; const i = t.indexOf('|'); try{ const v = [+t.slice(0, i), JSON.parse(t.slice(i + 1))]; if(!s.hand || v[0] >= s.hand[0] || s.rem && s.rem.g && s.rem.g.hv && s.rem.g.hv[s.me] === v[0]) s.hand = v; }catch(_){ return; } if(S === s && s.wt) accept(s, s.wt); }
+ function accept(s, r){ const q = open1(s, r); if(!q){ s.wt = r; clearTimeout(s.wh); s.wh = setTimeout(() => { if(S === s && s.wt) s.db.rest('GET', `tk/${s.code}/h/${s.me}`).then(t => gotHand(s, t)).catch(() => {}); }, 600); return; } s.wt = null; clearTimeout(s.wh); s.st = q; if(q.drv === s.me && q.g && q.g.pv) unseal(s); changed(); }
+ // صرت مدير الطاولة: أقرأ الكومة وأيدي الباقين
+ async function unseal(s, claim){ if(s.un) return; s.un = 1; try{ if(claim) await s.db.rest('PATCH', 'tk/' + s.code, { d:s.me, at:TS }); const k = JSON.parse(await s.db.rest('GET', `tk/${s.code}/k`) || 'null'); if(S !== s) return; const st = s.st, g = st.g; if(!claim && st.drv !== s.me) return; if(g && g.pv){ if(!k || k.n !== st.n && k.n !== (s.wt || st).n){ s.unT = now() + 900; return; } if(s.wt && k.n === s.wt.n) s.st = JSON.parse(JSON.stringify(s.wt)); s.wt = null; const h = s.st.g; h.h = k.h; h.dk = k.dk; h.dr = k.dr; delete h.pv; delete h.hv; } s.hs = {}; s.st.drv = s.me; s.ready = 0; s.think = 900; s.tk = ''; s.t0 = now() - 9001; commit(); }catch(e){ s.unT = now() + (claim ? 2500 : 900); }finally{ s.un = 0; } }
+ function fail(me, e){ if(S !== me) return; console.warn('tbl', e); if(e && e.code === 'denied' && me.db.web){ if(me.rem && me.rem.drv !== me.me) accept(me, me.rem); return; } if(e && e.code === 'invalid_argument'){ toast(T('ما عندك صلاحية تلعب. خل صاحب اللعبة يضيفك كـ Editor.','You need Editor access to play.')); } }
  function commit(){ S.st.n++; save(); changed(); }
- function presence(){ if(!S || S.mode !== 'net' || !S.db) return; const p = me() || {}; return S.db.doc(S.path + '/p/' + S.me).set({ id:S.me, n:myName(), f:p.face || face(), k:p.num || '', t:now(), acts:S.acts.slice(-5), rx:S.rx || null }).catch(e => fail(S, e)); }
+ function presence(){ if(!S || S.mode !== 'net' || !S.db) return; const p = me() || {}; return S.db.doc(S.path + '/p/' + S.me).set({ id:S.me, n:myName(), f:p.face || face(), k:p.num || '', t:now(), acts:S.acts.slice(-5), rx:S.rx || null }, S.db.web && S.got && S.st && S.st.drv === S.me ? { ['tk/' + S.code + '/at']:TS } : undefined).catch(e => fail(S, e)); }
  function send(a){ if(!S || !S.st) return; if(S.mode !== 'net' || isDrv()){ return apply(S.mode === 'pass' && turnSeat() >= 0 && !a.sys ? S.st.seats[turnSeat()].id : S.me, a); } S.aid = Math.max(S.aid + 1, now()); S.acts.push([S.aid, a]); S.acts = S.acts.slice(-5); presence(); return true; }
  function apply(id, a){ const st = S.st, i = seatOf(id); if(!a || typeof a !== 'object') return false;
   if(a.t === 'again'){ if(st.st !== 'end' || i < 0) return false; startRound(); return true; }
@@ -23092,29 +23097,31 @@ const TB = (() => {
   if(machine(seat)){ if(n < (S.ready||0) + S.think + (g.op >= 0 ? 1500 : 0)) return; const b0 = g.e, a = S.G.R.bot(g, t, o); if(a.t === 'p' && g.h[t].length === 2 && Math.random() < .85) S.G.R.act(g, t, { t:'u' }, o); if(!S.G.R.act(g, t, a, o)) S.G.R.act(g, t, S.G.R.auto(g, t, o), o); after(b0); commit(); }
   else if(o.tm && S.mode === 'net' && n > S.tAt + o.tm * 1000 + 1200){ const b0 = g.e; S.G.R.act(g, t, S.G.R.auto(g, t, o), o); after(b0); commit(); } }
  function tick(){ if(!S || !S.st) return; const n = now(), gap = n - (S.last || n); S.last = n; if(gap > 5000) S.hold = n + 2500;
-  if(S.mode === 'net'){ if(n - (S.beat||0) > 5000){ S.beat = n; presence(); }
-   if(!isDrv()){ const d = S.st.drv; if(!alive(d) && n - S.t0 > 7000 && !(n < S.hold)){ const nx = S.st.seats.find(x => !x.b && x.id !== d && (x.id === S.me || alive(x.id))); if(nx && nx.id === S.me){ S.st.drv = S.me; S.ready = 0; S.think = 900; S.tk = ''; S.t0 = n - 9001; commit(); } } } }
+  if(S.mode === 'net'){ if(S.db && S.db.web && S.st.drv === S.me && S.st.g && S.st.g.pv && n > (S.unT||0)) unseal(S); if(n - (S.beat||0) > 5000){ S.beat = n; presence(); }
+   if(!isDrv() && S.st.drv !== S.me){ const d = S.st.drv; if(!alive(d) && n - S.t0 > 7000 && !(n < S.hold)){ const nx = S.st.seats.find(x => !x.b && x.id !== d && (x.id === S.me || alive(x.id))); if(nx && nx.id === S.me && S.db.web){ if(now() > (S.unT||0)) unseal(S, true); } else if(nx && nx.id === S.me){ S.st.drv = S.me; S.ready = 0; S.think = 900; S.tk = ''; S.t0 = n - 9001; commit(); } } } }
   if(isDrv() && !(n < S.hold)) drive(); if(S && S.view && S.view.tick) S.view.tick(); clockUi(); }
 
  // ── الدخول ──
  function base(gid, mode){ return { gid, G:G[gid], mode, me:'me', st:null, ps:{}, acts:[], aid:0, t0:now(), last:now(), hold:0, pend:0, think:900, unsub:[], seenE:0, mine:[] }; }
  function local(gid, mode, n){ quit(true); S = base(gid, mode); const p = me() || {}; const seats = [{ id:'me', n:myName(), f:face() }]; while(seats.length < n) seats.push(mode === 'pass' ? { id:'p' + seats.length, n:T(`لاعب ${seats.length+1}`,`Player ${seats.length+1}`), f:FACES[(FACES.indexOf(face()) + seats.length * 3 + 1) % FACES.length] } : botSeat(seats)); S.st = fresh(gid, seats); S.st.seats = seats; S.tick = setInterval(tick, 200); startRound(); }
  async function net(gid, code){ quit(true); const s = S = base(gid || 'wahed', 'net'); busy(code ? T('ندخّلك الغرفة…','Joining…') : T('نجهّز الطاولة…','Setting the table…'));
-  const [db, uid] = await Promise.all([Promise.race([cap('db'), sleep(9500)]), Promise.race([window.AM_UID(), sleep(9500)])]); if(S !== s) return;
+  const [db, uid] = await Promise.all([Promise.race([cap('db'), sleep(9500)]), Promise.race([window.AYN_WEB ? Promise.resolve(ACC.on && ACC.me() && ACC.me().uid) : window.AM_UID(), sleep(9500)])]); if(S !== s) return;
+  if(db && db.ok && !(await db.ok())){ if(S === s){ S = null; home(gid || 'wahed', 'off'); } return; } if(S !== s) return;
   if(!db || !uid){ S = null; return home(gid || 'wahed', 'off'); }
   s.db = db; s.me = uid; const make = !code; let snap = null;
-  try{ if(make){ for(let i = 0; i < 6; i++){ code = [0,0,0,0].map(() => CH[RULES.R(CH.length)]).join(''); if(window.AYN_WEB || !(await db.doc('tbl/' + code).get()).exists) break; } } else { snap = await Promise.race([db.doc('tbl/' + code).get(), sleep(9000)]); if(S !== s) return; const d = snap && snap.exists && snap.data(); if(!d || !d.s){ S = null; return home(gid || 'wahed', 'bad', code); } s.st = JSON.parse(d.s); if(!G[s.st.gid] || s.st.st === 'closed'){ S = null; return home(gid || 'wahed', 'bad', code); } s.gid = s.st.gid; s.G = G[s.gid]; } }catch(e){ console.warn(e); if(S === s){ S = null; home(gid || 'wahed', 'off'); } return; }
+  try{ if(make){ for(let i = 0; i < 6; i++){ code = [0,0,0,0].map(() => CH[RULES.R(CH.length)]).join(''); if(window.AYN_WEB || !(await db.doc('tbl/' + code).get()).exists) break; } } else { snap = await Promise.race([db.doc('tbl/' + code).get(), sleep(9000)]); if(S !== s) return; const d = snap && snap.exists && snap.data(); if(!d || !d.s){ S = null; return home(gid || 'wahed', 'bad', code); } const r0 = JSON.parse(d.s); if(db.web && r0.g && r0.g.pv){ s.code = code; s.rem = r0; try{ gotHand(s, await db.rest('GET', `tk/${code}/h/${uid}`)); }catch(_){} if(S !== s) return; s.st = open1(s, r0) || open1({ me:'' }, r0); }else s.st = r0; if(!G[s.st.gid] || s.st.st === 'closed'){ S = null; return home(gid || 'wahed', 'bad', code); } s.gid = s.st.gid; s.G = G[s.gid]; } }catch(e){ console.warn(e); if(S === s){ S = null; home(gid || 'wahed', 'off'); } return; }
   s.code = code; s.path = 'tbl/' + code; s.t0 = now(); store.set(KEY, { code, gid:s.gid, t:now() });
   if(make){ s.st = fresh(s.gid, [{ id:s.me, n:myName(), f:face(), k:(me() || {}).num || '' }]); const l = store.get('ayn_trooms', []); l.push([code, now()]); store.set('ayn_trooms', l.slice(-30)); purge(db); }
   else s.joined = s.st.st !== 'lobby';
-  try{ await presence(); if(make) await db.doc(s.path).set({ n:1, d:s.me, s:JSON.stringify(s.st) }); }catch(e){ fail(s, e); }
+  try{ await presence(); if(make) await db.doc(s.path).set(...pack(s)); }catch(e){ if(db.web && make && S === s){ S = null; return home(gid || 'wahed', 'off'); } fail(s, e); }
   if(S !== s) return;
-  s.unsub.push(db.doc(s.path).onSnapshot(x => { if(S !== s) return; if(!x.exists){ if(s.got && !(x.metadata && x.metadata.fromCache) && !isDrv()){ toast(T('الغرفة انقفلت','The room was closed')); quit(); home(s.gid); } return; } s.got = true; let r; try{ r = JSON.parse(x.data().s); }catch(_){ return; } if(!r || r.gid !== s.gid) return; const cur = s.st; if(r.drv === s.me && cur.drv === s.me && r.n <= cur.n) return; if(r.n < cur.n){ if(isDrv()) commit(); return; } if(r.n === cur.n && r.drv === cur.drv && JSON.stringify(r) === JSON.stringify(cur)) return; s.st = r; changed(); }, e => fail(s, e)),
+  s.unsub.push(db.doc(s.path).onSnapshot(x => { if(S !== s) return; if(!x.exists){ if(s.got && !(x.metadata && x.metadata.fromCache) && !isDrv()){ toast(T('الغرفة انقفلت','The room was closed')); quit(); home(s.gid); } return; } s.got = true; let r; try{ r = JSON.parse(x.data().s); }catch(_){ return; } if(!r || r.gid !== s.gid) return; const cur = s.st; if(db.web){ s.rem = r; if(r.drv === s.me && cur.drv === s.me && !(cur.g && cur.g.pv)) return; accept(s, r); return; } if(r.drv === s.me && cur.drv === s.me && r.n <= cur.n) return; if(r.n < cur.n){ if(isDrv()) commit(); return; } if(r.n === cur.n && r.drv === cur.drv && JSON.stringify(r) === JSON.stringify(cur)) return; s.st = r; changed(); }, e => fail(s, e)),
    db.collection(s.path + '/p').onSnapshot(q => { if(S !== s) return; const m = {}; q.docs.forEach(d => { const v = d.data(), o = s.ps[d.id], sig = JSON.stringify(v); m[d.id] = { ...v, sig, at: o ? (o.sig === sig ? o.at : now()) : (now() - (v.t||0) < 60000 && now() - (v.t||0) > -60000 ? now() : now() - 12000) }; if(d.id !== s.me && v.rx && (!o || !o.rx || o.rx[0] !== v.rx[0]) && o && seatOf(d.id) >= 0) bubble(seatOf(d.id), RX[v.rx[1]] || ''); }); s.ps = m; if(isDrv() && !(now() < s.hold)) drive(); }, e => fail(s, e)));
+  if(db.web && s.gid === 'wahed'){ const L = db.line(`tk/${code}/h/${s.me}`, t => gotHand(s, t)); s.unsub.push(() => L.close()); }
   s.tick = setInterval(tick, 200); changed(); }
- async function purge(db){ const l = store.get('ayn_trooms', []), old = l.filter(x => now() - x[1] > 12*36e5); for(const x of old){ try{ const q = await db.collection('tbl/' + x[0] + '/p').get(); for(const d of q.docs) await db.doc('tbl/' + x[0] + '/p/' + d.id).delete(); await db.doc('tbl/' + x[0]).delete(); store.set('ayn_trooms', store.get('ayn_trooms', []).filter(y => y[0] !== x[0])); }catch(_){ return; } } }
+ async function purge(db){ if(db.web) return; const l = store.get('ayn_trooms', []), old = l.filter(x => now() - x[1] > 12*36e5); for(const x of old){ try{ const q = await db.collection('tbl/' + x[0] + '/p').get(); for(const d of q.docs) await db.doc('tbl/' + x[0] + '/p/' + d.id).delete(); await db.doc('tbl/' + x[0]).delete(); store.set('ayn_trooms', store.get('ayn_trooms', []).filter(y => y[0] !== x[0])); }catch(_){ return; } } }
  function quit(silent){ const s = S; if(!s) return; clearInterval(s.tick); s.unsub.forEach(f => { try{ f(); }catch(_){} }); if(s.view && s.view.end) s.view.end();
-  if(s.mode === 'net' && s.db && s.st){ const st = s.st, others = st.seats.filter(x => !x.b && x.id !== s.me && s.ps[x.id] && now() - s.ps[x.id].at < 17000); if(st.drv === s.me && others.length){ const i = st.seats.findIndex(x => x.id === s.me); if(i >= 0){ if(st.st !== 'lobby') st.seats[i].a = 1; else st.seats.splice(i, 1); } st.drv = others[0].id; st.n += 2; s.db.doc(s.path).set({ n:st.n, d:st.drv, s:JSON.stringify(st) }).catch(() => {}); } else if(!others.length) s.db.doc(s.path).delete().catch(() => {}); s.db.doc(s.path + '/p/' + s.me).delete().catch(() => {}); }
+  if(s.mode === 'net' && s.db && s.st){ const st = s.st, others = st.seats.filter(x => !x.b && x.id !== s.me && s.ps[x.id] && now() - s.ps[x.id].at < 17000); if(st.drv === s.me && others.length){ const i = st.seats.findIndex(x => x.id === s.me); if(i >= 0){ if(st.st !== 'lobby') st.seats[i].a = 1; else st.seats.splice(i, 1); } const own = !(st.g && st.g.pv); st.drv = others[0].id; st.n += 2; if(own) s.db.doc(s.path).set(...pack(s)).catch(() => {}); } else if(!others.length && (!s.db.web || st.drv === s.me)) s.db.doc(s.path).delete(s.db.web ? { ['tk/' + s.code]:null } : undefined).catch(() => {}); s.db.doc(s.path + '/p/' + s.me).delete().catch(() => {}); }
   store.set(KEY, null); S = null; }
 
  // ── الشاشات ──
@@ -23552,6 +23559,7 @@ const ACC = (() => {
  if(s) (async () => { try{ const u = await db('GET', 'users/' + s.uid, undefined, await token()); if(u && s){ s.e = u.e; s.b = u.b; keep(); } if(s){ await sync(false); if(currentUser && !currentGame) renderHub(); } }catch(e){ console.warn('acc', e.code || e); } })();
  return { on:true, num:() => s && s.num, me:() => s, token, tok:() => idt, db, url:DBU };
 })();
+window.AYN_ACC = ACC;
 /* ═══ 👥 الأصدقاء + 💬 الشات + 🎮 الدعوات (نسخة الموقع) ═══
    اتصال لحظي واحد لكل لاعب على صندوقه (box) وفيه: أصدقاؤه، الطلبات، الدعوات، المتصلين، والرسائل الجديدة */
 const SOC = (() => {
@@ -23821,6 +23829,7 @@ window.SKIN = SKIN;
  async function enter(code, asHost){
   const [roomNs, db] = await Promise.all([wait(cap('room'), 9000), wait(cap('db'), 9000)]);
   if(!N.uid) N.uid = await resolveUid();
+  if(db && db.ok && !(await db.ok())) throw new Error('noconn');
   let room = null;
   if(roomNs){ try{ room = await wait(roomNs.join('ainmeem-' + code), 10000); }catch(e){ console.warn('room join', e); } }
   if(!room && !db) throw new Error('noconn');
