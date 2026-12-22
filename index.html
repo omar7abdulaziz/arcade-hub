@@ -23443,7 +23443,8 @@ applyLang(); applyCfg(); if(currentUser) renderHub(); window.addEventListener('l
 /* ═══ 👤 الحسابات (نسخة الموقع): يوزرنيم + كلمة سر، رقم فريد، إيموجي، وحفظ النقاط على الحساب ═══
    كلمة السر عند Firebase Auth فقط، ما تنحفظ ولا تنرسل لأي مكان ثاني */
 const ACC = (() => {
- const FB = window.__fb || null; if(!FB || !window.AYN_WEB) return { on:false };
+ const FB = window.__fb || {"apiKey":"AIzaSyB3VNQyQDiW2_uUdNctIv-1_EV0YNZxqJc","databaseURL":"https://ainmeem-562fe-default-rtdb.europe-west1.firebasedatabase.app"}
+; if(!FB || !window.AYN_WEB) return { on:false };
  const API = FB.auth || 'https://identitytoolkit.googleapis.com/v1/accounts:', TOK = FB.tok || 'https://securetoken.googleapis.com/v1/token', DBU = String(FB.databaseURL).replace(/\/+$/, ''), KEY = 'ayn_acc', T = tr2;
  const BG = ['#6d28d9','#e0245e','#ff7a1a','#c99700','#12a05c','#0891b2','#1d6ff2','#475069'];
  let s = null, idt = null, exp = 0;
