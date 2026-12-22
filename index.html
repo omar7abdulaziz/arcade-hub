@@ -23740,6 +23740,22 @@ const SKIN = (() => {
 })();
 window.SKIN = SKIN;
 
+/* ═══ 📱 الشاشة ما تنام وقت اللعب ═══
+   تشتغل داخل أي لعبة بس، وتوقف في الرئيسية، أو لو ما أحد لمس الجوال 10 دقايق (عشان البطارية) */
+const AWAKE = (() => {
+ const can = 'wakeLock' in navigator, IDLE = 10 * 6e4; let lock = null, busy = false, touch = Date.now(), next = 0;
+ const playing = () => !!(currentUser && (currentGame || document.getElementById('tbHost') || document.getElementById('insanHost') || (window.AYN_STAGE && window.AYN_STAGE.isOpen())));
+ const want = () => can && document.visibilityState === 'visible' && playing() && Date.now() - touch < IDLE;
+ async function check(){ if(busy) return; const w = want(); if(w === !!lock) return; if(w && Date.now() < next) return; busy = true;
+  try{ if(w){ const l = await navigator.wakeLock.request('screen'); lock = l; l.addEventListener('release', () => { if(lock === l) lock = null; }); } else { const l = lock; lock = null; await l.release(); } }catch(_){ next = Date.now() + 15000; } // توفير الطاقة أو متصفح قديم: نجرّب بعدين بهدوء
+  busy = false; }
+ ['pointerdown','keydown','touchstart'].forEach(e => window.addEventListener(e, () => { touch = Date.now(); if(!lock) check(); }, { passive:true, capture:true }));
+ document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'visible'){ touch = Date.now(); next = 0; } check(); });
+ if(can) setInterval(check, 2000);
+ return { on:() => !!lock, can };
+})();
+window.AYN_AWAKE = AWAKE;
+
 })();
 </script>
 <script>
