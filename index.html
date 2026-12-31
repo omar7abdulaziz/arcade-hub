@@ -38,14 +38,14 @@ html,body{min-height:100%;overflow-x:hidden;-webkit-overflow-scrolling:touch}
 /* 🚀 iOS Safari optimization (محسّن - لا يكسر iPad) */
 @supports (-webkit-touch-callout: none) {
  body {
-  overscroll-behavior-y: contain;
   -webkit-text-size-adjust: 100%;
  }
 }
 html{height:-webkit-fill-available}
+/* contain على body يوقّف عجلة الماوس في كروم الجديد، فمكانه html وقت اللعب بس */
+html:has(#game-screen:not(.hidden)){overscroll-behavior-y:contain}
 body{font-family:var(--font-ar);background:var(--bg);color:var(--txt);-webkit-font-smoothing:antialiased;position:relative;
    min-height:100vh;min-height:-webkit-fill-available;
-   overscroll-behavior-y:contain;
    touch-action:manipulation}
 body.en{font-family:var(--font-en)}
 
@@ -422,7 +422,7 @@ body.en .nav-brand-title,body.en .hero-title,body.en .hero-welcome{letter-spacin
  .nav-icon-btn{width:32px;height:32px;font-size:.72rem}
 }
 </style>
-<link rel="stylesheet" id="ayn-style" href="a/style-9c24f23f.css">
+<link rel="stylesheet" id="ayn-style" href="a/style-e177eaa9.css">
 <meta name="description" content="عمو عمر (ع ع): ألعاب تجمعك مع أصحابك وأهلك. فريقين، فئات وأسئلة، حيوان إنسان جماد أونلاين، حرفين، وألعاب ثانية.">
 <meta property="og:title" content="عمو عمر • ع ع"><meta property="og:description" content="تعال العب معنا، من المتصفح على طول وبدون تسجيل."><meta name="theme-color" content="#0b0f24"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-192.png"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%235b1fe0'/%3E%3Ccircle cx='32' cy='32' r='18' fill='%23fff'/%3E%3Ccircle cx='32' cy='32' r='9' fill='%23170a3d'/%3E%3C/svg%3E">
 <script src="a/web-7aaf4cce.js"></script>
